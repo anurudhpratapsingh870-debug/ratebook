@@ -1,0 +1,480 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "DM Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
+  --font-editorial: "Instrument Serif", Georgia, serif;
+  --font-editorial-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
+
+  /* Architectural Daylight Stone & Obsidian Neutral Ladder */
+  --color-canvas: #F8F9FB;
+  --color-surface: #FFFFFF;
+  --color-surface-subtle: #F1F4F8;
+  --color-surface-recessed: #E9EDF3;
+  --color-rail-dark: #111318;
+  --color-ink: #111318;
+  --color-ink-muted: #475569;
+  --color-ink-subtle: #64748B;
+  --color-hairline: #E2E6EE;
+  --color-hairline-strong: #CBD2DE;
+
+  /* Signature Institutional Financial Accent: Deep Forest Teal */
+  --color-accent: #0D6E66;
+  --color-accent-dark: #0A5650;
+  --color-accent-soft: #F0FAF8;
+
+  /* Restrained Semantic Financial Colors */
+  --color-positive: #15803D;
+  --color-positive-soft: #F0FDF4;
+  --color-negative: #BE123C;
+  --color-negative-soft: #FFF1F2;
+  --color-caution: #B45309;
+  --color-caution-soft: #FFFBEB;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    scroll-behavior: smooth;
+    background-color: #F8F9FB;
+    color: #111318;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  h1, h2, h3, h4 {
+    font-family: var(--font-display);
+    letter-spacing: -0.025em;
+    text-wrap: balance;
+  }
+
+  button:focus-visible,
+  a:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible {
+    outline: 2px solid #0D6E66;
+    outline-offset: 2px;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Calm Architectural Daylight Canvas */
+.rb-canvas-backdrop {
+  background-color: #F8F9FB;
+}
+
+/* Single-Elevation Architectural Surface */
+.rb-surface {
+  background-color: #FFFFFF;
+  border: 1px solid #E2E6EE;
+  box-shadow: 0 1px 2px rgba(17, 19, 24, 0.025);
+}
+
+.rb-meter-fill {
+  transition: width 320ms cubic-bezier(0.16, 1, 0.3, 1), background-color 160ms ease;
+}
+
+.rb-card-interactive {
+  background-color: #FFFFFF;
+  border: 1px solid #E2E6EE;
+  transition:
+    border-color 140ms ease,
+    background-color 140ms ease;
+}
+
+.rb-card-interactive:hover {
+  border-color: #CBD2DE;
+  background-color: #FAFBFD;
+}
+
+/* Tactile Workflow Intent Tile */
+.rb-intent-tile {
+  background-color: #FFFFFF;
+  border: 1px solid #E2E6EE;
+  transition:
+    border-color 140ms ease,
+    background-color 140ms ease;
+}
+
+.rb-intent-tile:hover {
+  border-color: #94A3B8;
+  background-color: #FAFBFD;
+}
+
+/* Primary CTA: Crisp Obsidian Ink */
+.rb-btn-primary {
+  background-color: #111318;
+  color: #FFFFFF;
+  border: 1px solid #111318;
+  transition:
+    transform 120ms cubic-bezier(0.16, 1, 0.3, 1),
+    background-color 140ms ease,
+    border-color 140ms ease;
+}
+
+.rb-btn-primary:hover:not(:disabled) {
+  background-color: #222631;
+  border-color: #222631;
+}
+
+.rb-btn-primary:active:not(:disabled) {
+  transform: scale(0.985);
+}
+
+/* Brand-Tinted Primary Accent CTA */
+.rb-btn-ink {
+  background-color: #0D6E66;
+  color: #FFFFFF;
+  border: 1px solid #0B5C55;
+  transition:
+    transform 120ms cubic-bezier(0.16, 1, 0.3, 1),
+    background-color 140ms ease,
+    border-color 140ms ease;
+}
+
+.rb-btn-ink:hover:not(:disabled) {
+  background-color: #0A5650;
+  border-color: #0A5650;
+}
+
+.rb-btn-ink:active:not(:disabled) {
+  transform: scale(0.985);
+}
+
+.rb-btn-secondary {
+  background-color: #FFFFFF;
+  color: #111318;
+  border: 1px solid #E2E6EE;
+  transition:
+    transform 120ms cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 140ms ease,
+    background-color 140ms ease,
+    color 140ms ease;
+}
+
+.rb-btn-secondary:hover:not(:disabled) {
+  border-color: #CBD2DE;
+  background-color: #F1F4F8;
+}
+
+.rb-btn-secondary:active:not(:disabled) {
+  transform: scale(0.985);
+}
+
+/* Clean Architectural Surfaces */
+.rb-dot-grid {
+  background-color: #FFFFFF;
+}
+
+.rb-dark-grid {
+  background-color: #111318;
+}
+
+.rb-obsidian-atmosphere {
+  background-color: #090B0E;
+  background-image:
+    radial-gradient(ellipse 68% 58% at 74% 38%, rgba(13, 148, 136, 0.14), transparent 72%),
+    radial-gradient(rgba(148, 163, 184, 0.14) 1px, transparent 1px);
+  background-size: 100% 100%, 28px 28px;
+}
+
+.rb-stone-blueprint {
+  background-color: #F8F9FB;
+  background-image: radial-gradient(rgba(148, 163, 184, 0.24) 1px, transparent 1px);
+  background-size: 26px 26px;
+}
+
+/* Editorial Cinematic Pill Action Button & Fade-Rise Entrance */
+.rb-pill-action {
+  border-radius: 9999px;
+  background-color: #000000;
+  color: #FFFFFF;
+  transition:
+    transform 250ms ease-in-out,
+    background-color 200ms ease-in-out,
+    opacity 200ms ease-in-out;
+}
+
+.rb-pill-action:hover:not(:disabled) {
+  transform: scale(1.03);
+  background-color: #0f172a;
+}
+
+.rb-pill-action:active:not(:disabled) {
+  transform: scale(0.99);
+}
+
+@keyframes rbEditorialFadeRise {
+  from {
+    opacity: 0;
+    transform: translateY(24px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.rb-fade-rise {
+  animation: rbEditorialFadeRise 0.8s ease-out both;
+}
+
+.rb-delay-0 {
+  animation-delay: 0s;
+}
+
+.rb-delay-200 {
+  animation-delay: 0.2s;
+}
+
+.rb-delay-400 {
+  animation-delay: 0.4s;
+}
+
+@keyframes rbFadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes rbViewEnter {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes rbBannerEnter {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes rbStaggerEnter {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes rbTableEnter {
+  from {
+    opacity: 0;
+    transform: translateY(5px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes rbSlideRight {
+  from {
+    opacity: 0;
+    transform: translateX(16px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes rbToastIn {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes rbToastProgress {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
+}
+
+@keyframes rbBarGrow {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+@keyframes rbDrawStroke {
+  from {
+    stroke-dashoffset: var(--rb-dash, 64);
+    opacity: 0.35;
+  }
+  to {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+}
+
+@keyframes rbFlowPulse {
+  0% {
+    transform: translateX(-14px);
+    opacity: 0;
+  }
+  30% {
+    opacity: 1;
+  }
+  75% {
+    opacity: 1;
+  }
+  100% {
+    transform: translateX(14px);
+    opacity: 0;
+  }
+}
+
+.rb-fade-in {
+  animation: rbFadeIn 210ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.rb-view-enter {
+  animation: rbViewEnter 240ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.rb-banner-enter {
+  animation: rbBannerEnter 320ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.rb-stagger-enter {
+  animation: rbStaggerEnter 290ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation-delay: calc(var(--rb-stagger, 0) * 52ms);
+}
+
+.rb-table-enter {
+  animation: rbTableEnter 190ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.rb-slide-in-right {
+  animation: rbSlideRight 200ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.rb-toast-in {
+  animation: rbToastIn 200ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.rb-toast-progress {
+  transform-origin: left center;
+  animation: rbToastProgress 4600ms linear forwards;
+}
+
+.rb-bar-grow {
+  transform-origin: left center;
+  animation: rbBarGrow 420ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation-delay: calc(var(--rb-stagger, 0) * 52ms + 90ms);
+}
+
+.rb-draw-stroke {
+  stroke-dasharray: var(--rb-dash, 64);
+  animation: rbDrawStroke 520ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation-delay: calc(var(--rb-stagger, 0) * 55ms + 80ms);
+}
+
+.rb-flow-pulse {
+  animation: rbFlowPulse 2200ms cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
+/* Clean neutral scrollbars */
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(24, 24, 27, 0.14);
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(24, 24, 27, 0.28);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-delay: 0ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+  .rb-fade-rise {
+    animation: none !important;
+    opacity: 1 !important;
+    transform: none !important;
+  }
+}
+
+@media print {
+  @page {
+    margin: 12mm;
+    size: auto;
+  }
+  html, body {
+    background: #FFFFFF !important;
+    color: #111318 !important;
+  }
+  .rb-canvas-backdrop {
+    background: #FFFFFF !important;
+  }
+  body.rb-printing-brief .rb-workbench-shell {
+    display: none !important;
+  }
+  body.rb-printing-brief .rb-print-modal-root {
+    position: static !important;
+    inset: auto !important;
+    display: block !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    background: #FFFFFF !important;
+    backdrop-filter: none !important;
+    overflow: visible !important;
+  }
+  body.rb-printing-brief .rb-print-modal-dialog {
+    max-width: 100% !important;
+    max-height: none !important;
+    border: none !important;
+    box-shadow: none !important;
+    border-radius: 0 !important;
+    overflow: visible !important;
+  }
+}
+
+

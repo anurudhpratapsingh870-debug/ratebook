@@ -1,0 +1,1115 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 0: Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---------------------------------------------------------
+    // Global Hardened Primitives
+    // ---------------------------------------------------------
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function hasVerifiedEmail() {
+      return isVerifiedUser()
+        && ('email' in request.auth.token)
+        && request.auth.token.email is string
+        && request.auth.token.email.size() >= 3;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidCurrency(code) {
+      return code is string && code.size() == 3 && code.matches('^[A-Z]{3}$');
+    }
+
+    function isValidIsoDate(dateStr) {
+      return dateStr is string && dateStr.size() == 10 && dateStr.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
+    }
+
+    function isValidMappingValue(val) {
+      return val == null || (val is int && val >= 0 && val <= 200);
+    }
+
+    function isValidColumnMapping(m) {
+      return m is map
+        && m.keys().hasAll(['sku', 'name', 'price', 'packQty', 'unit', 'currency'])
+        && m.keys().hasOnly(['sku', 'name', 'price', 'packQty', 'unit', 'currency'])
+        && isValidMappingValue(m.sku)
+        && isValidMappingValue(m.name)
+        && isValidMappingValue(m.price)
+        && isValidMappingValue(m.packQty)
+        && isValidMappingValue(m.unit)
+        && isValidMappingValue(m.currency);
+    }
+
+    // ---------------------------------------------------------
+    // Multi-UID Organization & RBAC Helpers (Synchronous Grant Lookup)
+    // ---------------------------------------------------------
+    function orgPath(orgId) {
+      return /databases/$(database)/documents/organizations/$(orgId);
+    }
+
+    function orgMemberAccessPath(orgId, uid) {
+      return /databases/$(database)/documents/organizations/$(orgId)/memberAccess/$(uid);
+    }
+
+    function isOrgOwner(orgId) {
+      return exists(orgPath(orgId))
+        && get(orgPath(orgId)).data.ownerId == request.auth.uid;
+    }
+
+    function isOrgOwnerAfter(orgId) {
+      return existsAfter(orgPath(orgId))
+        && getAfter(orgPath(orgId)).data.ownerId == request.auth.uid;
+    }
+
+    function orgOwnerId(orgId) {
+      return get(orgPath(orgId)).data.ownerId;
+    }
+
+    function isOrgMember(orgId) {
+      return isSignedIn()
+        && isValidId(orgId)
+        && exists(orgMemberAccessPath(orgId, request.auth.uid));
+    }
+
+    function orgMemberRole(orgId) {
+      return get(orgMemberAccessPath(orgId, request.auth.uid)).data.role;
+    }
+
+    function isOrgRole(orgId, allowedRoles) {
+      return isOrgMember(orgId) && orgMemberRole(orgId) in allowedRoles;
+    }
+
+    function isSameOptionalOrg(dataBefore, dataAfter) {
+      return (!('orgId' in dataBefore) && !('orgId' in dataAfter))
+        || (('orgId' in dataBefore) && ('orgId' in dataAfter) && dataBefore.orgId == dataAfter.orgId);
+    }
+
+    function canReadOrgScoped(data) {
+      return data.ownerId == request.auth.uid
+        || ('orgId' in data && isOrgMember(data.orgId) && data.ownerId == orgOwnerId(data.orgId));
+    }
+
+    function canReadOrgScopedList(data) {
+      return data.ownerId == request.auth.uid
+        || ('orgId' in data && data.orgId is string && isOrgMember(data.orgId));
+    }
+
+    function canWriteOrgScoped(data, allowedRoles) {
+      return !('orgId' in data)
+        ? data.ownerId == request.auth.uid
+        : (
+            isValidId(data.orgId)
+            && exists(orgPath(data.orgId))
+            && data.ownerId == orgOwnerId(data.orgId)
+            && (
+              data.ownerId == request.auth.uid
+              || isOrgRole(data.orgId, allowedRoles)
+            )
+          );
+    }
+
+    function isOrgApprovalRequired(orgId, data) {
+      return (get(orgPath(orgId)).data.requireApprovalOnShrinkflation == true && data.type == 'shrinkflation')
+        || (data.claimedAmount >= get(orgPath(orgId)).data.approvalThresholdAmount);
+    }
+
+    // Pillar 1 & 7: Parent Vendor Helpers (supports owner + shared org buyers/viewers)
+    function vendorPath(vendorId) {
+      return /databases/$(database)/documents/vendors/$(vendorId);
+    }
+
+    function canReadVendor(vendorId) {
+      return exists(vendorPath(vendorId))
+        && canReadOrgScoped(get(vendorPath(vendorId)).data);
+    }
+
+    function canWriteVendor(vendorId) {
+      return exists(vendorPath(vendorId))
+        && canWriteOrgScoped(get(vendorPath(vendorId)).data, ['owner', 'buyer']);
+    }
+
+    function canWriteVendorAfter(vendorId) {
+      return existsAfter(vendorPath(vendorId))
+        && canWriteOrgScoped(getAfter(vendorPath(vendorId)).data, ['owner', 'buyer']);
+    }
+
+    function vendorOwnerId(vendorId) {
+      return get(vendorPath(vendorId)).data.ownerId;
+    }
+
+    function vendorOwnerIdAfter(vendorId) {
+      return getAfter(vendorPath(vendorId)).data.ownerId;
+    }
+
+    // ---------------------------------------------------------
+    // Pillar 2: Entity Validation Blueprints (create & update)
+    // ---------------------------------------------------------
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'displayName', 'email', 'photoURL', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'email', 'photoURL', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.uid == request.auth.uid
+        && data.uid == userId
+        && data.displayName is string && data.displayName.size() <= 120
+        && data.email is string && data.email.size() <= 254
+        && data.photoURL is string && data.photoURL.size() <= 500
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserOrgMembership(data, userId, orgId) {
+      return data.keys().hasAll(['uid', 'orgId', 'ownerId', 'orgName', 'role', 'joinedAtIso', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'orgId', 'ownerId', 'orgName', 'role', 'joinedAtIso', 'updatedAt'])
+        && isValidId(data.uid) && data.uid == userId && data.uid == request.auth.uid
+        && isValidId(data.orgId) && data.orgId == orgId
+        && isValidId(data.ownerId)
+        && data.orgName is string && data.orgName.size() >= 1 && data.orgName.size() <= 120
+        && data.role in ['owner', 'approver', 'buyer', 'viewer']
+        && isValidIsoDate(data.joinedAtIso)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidVendor(data) {
+      return data.keys().hasAll([
+          'ownerId', 'name', 'category', 'currency', 'contactEmail',
+          'notes', 'defaultMapping', 'snapshotCount', 'latestSnapshotDate',
+          'latestSkuCount', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'orgId', 'name', 'category', 'currency', 'contactEmail',
+          'notes', 'defaultMapping', 'snapshotCount', 'latestSnapshotDate',
+          'latestSkuCount', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && (!('orgId' in data) || isValidId(data.orgId))
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && data.category is string && data.category.size() <= 80
+        && isValidCurrency(data.currency)
+        && data.contactEmail is string && data.contactEmail.size() <= 254
+        && data.notes is string && data.notes.size() <= 1200
+        && isValidColumnMapping(data.defaultMapping)
+        && data.snapshotCount is int && data.snapshotCount >= 0 && data.snapshotCount <= 500
+        && data.latestSnapshotDate is string && data.latestSnapshotDate.size() <= 20
+        && (data.latestSnapshotDate == '' || isValidIsoDate(data.latestSnapshotDate))
+        && data.latestSkuCount is int && data.latestSkuCount >= 0 && data.latestSkuCount <= 5000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCatalogSnapshot(data, vendorId) {
+      return data.keys().hasAll([
+          'ownerId', 'vendorId', 'label', 'effectiveDate',
+          'fileName', 'currency', 'skuCount', 'items', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'vendorId', 'label', 'effectiveDate',
+          'fileName', 'currency', 'skuCount', 'chunkCount', 'items', 'createdAt'
+        ])
+        && isValidId(data.ownerId)
+        && isValidId(data.vendorId)
+        && data.vendorId == vendorId
+        && data.label is string && data.label.size() >= 1 && data.label.size() <= 120
+        && isValidIsoDate(data.effectiveDate)
+        && data.fileName is string && data.fileName.size() >= 1 && data.fileName.size() <= 200
+        && isValidCurrency(data.currency)
+        && data.skuCount is int && data.skuCount >= 0 && data.skuCount <= 5000
+        && (!('chunkCount' in data) || (data.chunkCount is int && data.chunkCount >= 0 && data.chunkCount <= 20))
+        && data.items is list
+        && data.items.size() <= 400
+        && (data.items.size() == 0 || data.items[0] is map)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidSnapshotChunk(data, vendorId, snapshotId) {
+      return data.keys().hasAll([
+          'ownerId', 'vendorId', 'snapshotId', 'chunkIndex', 'items', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'vendorId', 'snapshotId', 'chunkIndex', 'items', 'createdAt'
+        ])
+        && isValidId(data.ownerId)
+        && isValidId(data.vendorId)
+        && data.vendorId == vendorId
+        && isValidId(data.snapshotId)
+        && data.snapshotId == snapshotId
+        && data.chunkIndex is int && data.chunkIndex >= 1 && data.chunkIndex <= 20
+        && data.items is list
+        && data.items.size() >= 1
+        && data.items.size() <= 400
+        && data.items[0] is map
+        && data.createdAt is timestamp;
+    }
+
+    function isValidSkuVolume(data, vendorId) {
+      return data.keys().hasAll([
+          'ownerId', 'vendorId', 'normalizedSku', 'rawSku', 'monthlyQty', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'vendorId', 'normalizedSku', 'rawSku', 'monthlyQty', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && isValidId(data.vendorId)
+        && data.vendorId == vendorId
+        && data.normalizedSku is string && data.normalizedSku.size() >= 1 && data.normalizedSku.size() <= 128
+        && data.rawSku is string && data.rawSku.size() >= 1 && data.rawSku.size() <= 128
+        && data.monthlyQty is number && data.monthlyQty >= 0 && data.monthlyQty <= 10000000
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidDispute(data) {
+      return data.keys().hasAll([
+          'ownerId', 'vendorId', 'vendorName', 'type', 'referenceLabel',
+          'currency', 'claimedAmount', 'recoveredAmount', 'status',
+          'approvalStatus', 'counterOfferNote', 'emailSubject', 'emailBody',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'orgId', 'vendorId', 'vendorName', 'type', 'referenceLabel',
+          'currency', 'claimedAmount', 'recoveredAmount', 'status',
+          'approvalStatus', 'counterOfferNote', 'emailSubject', 'emailBody',
+          'qboVendorCreditId', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && (!('orgId' in data) || isValidId(data.orgId))
+        && data.vendorId is string && data.vendorId.size() <= 128
+        && data.vendorName is string && data.vendorName.size() >= 1 && data.vendorName.size() <= 120
+        && data.type in ['price_hike', 'shrinkflation', 'invoice_overcharge']
+        && data.referenceLabel is string && data.referenceLabel.size() >= 1 && data.referenceLabel.size() <= 160
+        && isValidCurrency(data.currency)
+        && data.claimedAmount is number && data.claimedAmount >= 0 && data.claimedAmount <= 100000000
+        && data.recoveredAmount is number && data.recoveredAmount >= 0 && data.recoveredAmount <= 100000000
+        && data.status in ['draft', 'sent', 'countered', 'resolved', 'rejected']
+        && data.approvalStatus in ['pending', 'approved', 'rejected']
+        && data.counterOfferNote is string && data.counterOfferNote.size() <= 600
+        && data.emailSubject is string && data.emailSubject.size() <= 200
+        && data.emailBody is string && data.emailBody.size() <= 4000
+        && (!('qboVendorCreditId' in data) || (data.qboVendorCreditId is string && data.qboVendorCreditId.size() <= 128))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidWorkspaceSettings(data, userId) {
+      return data.keys().hasAll([
+          'uid', 'inboundAlias', 'alertMinHikePct', 'alertMinOvercharge',
+          'alertOnShrinkflation', 'alertOnSurcharges', 'slackWebhookUrl',
+          'notifyEmailEnabled', 'targetMarginFloorPct', 'baseCurrency', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'inboundAlias', 'alertMinHikePct', 'alertMinOvercharge',
+          'alertOnShrinkflation', 'alertOnSurcharges', 'slackWebhookUrl',
+          'notifyEmailEnabled', 'targetMarginFloorPct', 'baseCurrency',
+          'inboundWebhookToken', 'invoiceToleranceAmount', 'invoiceTolerancePct',
+          'monthlyAiExtractions', 'aiUsageMonth',
+          'outboundWebhookUrl', 'outboundWebhookSecret', 'outboundWebhookEnabled', 'outboundWebhookEvents',
+          'benchmarkOptIn', 'workspaceVertical', 'workspaceRegion',
+          'updatedAt'
+        ])
+        && isValidId(data.uid)
+        && data.uid == request.auth.uid
+        && data.uid == userId
+        && data.inboundAlias is string && data.inboundAlias.size() <= 160
+        && (!('inboundWebhookToken' in data) || (data.inboundWebhookToken is string && data.inboundWebhookToken.size() <= 128))
+        && data.alertMinHikePct is number && data.alertMinHikePct >= 0 && data.alertMinHikePct <= 100
+        && data.alertMinOvercharge is number && data.alertMinOvercharge >= 0 && data.alertMinOvercharge <= 1000000
+        && data.alertOnShrinkflation is bool
+        && data.alertOnSurcharges is bool
+        && data.slackWebhookUrl is string && data.slackWebhookUrl.size() <= 400
+        && data.notifyEmailEnabled is bool
+        && data.targetMarginFloorPct is number && data.targetMarginFloorPct >= 5 && data.targetMarginFloorPct <= 95
+        && isValidCurrency(data.baseCurrency)
+        && (!('invoiceToleranceAmount' in data) || (data.invoiceToleranceAmount is number && data.invoiceToleranceAmount >= 0 && data.invoiceToleranceAmount <= 10000))
+        && (!('invoiceTolerancePct' in data) || (data.invoiceTolerancePct is number && data.invoiceTolerancePct >= 0 && data.invoiceTolerancePct <= 100))
+        && (!('monthlyAiExtractions' in data) || (data.monthlyAiExtractions is int && data.monthlyAiExtractions >= 0))
+        && (!('aiUsageMonth' in data) || (data.aiUsageMonth is string && data.aiUsageMonth.size() <= 10))
+        && (!('outboundWebhookUrl' in data) || (data.outboundWebhookUrl is string && data.outboundWebhookUrl.size() <= 500))
+        && (!('outboundWebhookSecret' in data) || (data.outboundWebhookSecret is string && data.outboundWebhookSecret.size() <= 160))
+        && (!('outboundWebhookEnabled' in data) || (data.outboundWebhookEnabled is bool))
+        && (!('outboundWebhookEvents' in data) || (data.outboundWebhookEvents is list && data.outboundWebhookEvents.size() <= 10))
+        && (!('benchmarkOptIn' in data) || (data.benchmarkOptIn is bool))
+        && (!('workspaceVertical' in data) || (data.workspaceVertical in ['foodservice', 'wholesale_distribution', 'retail_cpg', 'manufacturing']))
+        && (!('workspaceRegion' in data) || (data.workspaceRegion in ['us_northeast', 'us_midwest', 'us_west', 'us_south', 'eu_uk', 'global']))
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidInvoiceDraft(d) {
+      return d == null || (
+        d is map
+        && d.keys().hasAll(['vendorId', 'rateCardId', 'invoiceNumber', 'invoiceDate', 'lines'])
+        && d.keys().hasOnly(['vendorId', 'rateCardId', 'invoiceNumber', 'invoiceDate', 'lines'])
+        && d.vendorId is string && d.vendorId.size() <= 128
+        && d.rateCardId is string && d.rateCardId.size() <= 128
+        && d.invoiceNumber is string && d.invoiceNumber.size() <= 80
+        && d.invoiceDate is string && d.invoiceDate.size() <= 20
+        && d.lines is list && d.lines.size() <= 300
+        && (d.lines.size() == 0 || d.lines[0] is map)
+      );
+    }
+
+    function isValidWorkspaceDrafts(data, userId) {
+      return data.keys().hasAll([
+          'uid', 'rfqBasket', 'rfqQuotes', 'rfqSourceLabel', 'storeProducts', 'invoiceDraft', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'rfqBasket', 'rfqQuotes', 'rfqSourceLabel', 'savedRfqScenarios',
+          'storeProducts', 'skuCrosswalk', 'invoiceDraft', 'invoiceAuditHistory', 'updatedAt'
+        ])
+        && isValidId(data.uid)
+        && data.uid == request.auth.uid
+        && data.uid == userId
+        && data.rfqBasket is list && data.rfqBasket.size() <= 200
+        && (data.rfqBasket.size() == 0 || data.rfqBasket[0] is map)
+        && data.rfqQuotes is list && data.rfqQuotes.size() <= 25
+        && (data.rfqQuotes.size() == 0 || data.rfqQuotes[0] is map)
+        && (data.rfqSourceLabel == null || (data.rfqSourceLabel is string && data.rfqSourceLabel.size() <= 200))
+        && (!('savedRfqScenarios' in data) || (data.savedRfqScenarios is list && data.savedRfqScenarios.size() <= 20 && (data.savedRfqScenarios.size() == 0 || data.savedRfqScenarios[0] is map)))
+        && data.storeProducts is list && data.storeProducts.size() <= 500
+        && (data.storeProducts.size() == 0 || data.storeProducts[0] is map)
+        && (!('skuCrosswalk' in data) || (data.skuCrosswalk is list && data.skuCrosswalk.size() <= 250 && (data.skuCrosswalk.size() == 0 || data.skuCrosswalk[0] is map)))
+        && isValidInvoiceDraft(data.invoiceDraft)
+        && (!('invoiceAuditHistory' in data) || (data.invoiceAuditHistory is list && data.invoiceAuditHistory.size() <= 50 && (data.invoiceAuditHistory.size() == 0 || data.invoiceAuditHistory[0] is map)))
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidOrganization(data) {
+      return data.keys().hasAll([
+          'ownerId', 'name', 'planTier', 'billingCadence', 'billingStatus',
+          'approvalThresholdAmount', 'requireApprovalOnShrinkflation',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'name', 'planTier', 'billingCadence', 'billingStatus',
+          'approvalThresholdAmount', 'requireApprovalOnShrinkflation',
+          'stripeCustomerId', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && data.planTier in ['free', 'pro', 'growth', 'team']
+        && data.billingCadence in ['monthly', 'annual']
+        && data.billingStatus in ['active', 'trialing', 'past_due', 'canceled']
+        && data.approvalThresholdAmount is number && data.approvalThresholdAmount >= 0 && data.approvalThresholdAmount <= 10000000
+        && data.requireApprovalOnShrinkflation is bool
+        && (!('stripeCustomerId' in data) || (data.stripeCustomerId is string && data.stripeCustomerId.size() <= 128))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidOrgMember(data, orgId) {
+      return data.keys().hasAll([
+          'ownerId', 'orgId', 'email', 'displayName', 'role',
+          'status', 'invitedBy', 'joinedAtIso', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'orgId', 'memberUid', 'email', 'displayName', 'role',
+          'status', 'invitedBy', 'joinedAtIso', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && isValidId(data.orgId)
+        && data.orgId == orgId
+        && (!('memberUid' in data) || isValidId(data.memberUid))
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 254
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
+        && data.role in ['owner', 'approver', 'buyer', 'viewer']
+        && data.status in ['active', 'invited']
+        && data.invitedBy is string && data.invitedBy.size() <= 254
+        && isValidIsoDate(data.joinedAtIso)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidOrgMemberAccess(data, orgId, memberUid) {
+      return data.keys().hasAll([
+          'ownerId', 'orgId', 'memberUid', 'email', 'displayName',
+          'role', 'joinedAtIso', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'orgId', 'memberUid', 'inviteMemberId', 'email',
+          'displayName', 'role', 'joinedAtIso', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && isValidId(data.orgId) && data.orgId == orgId
+        && isValidId(data.memberUid) && data.memberUid == memberUid
+        && (!('inviteMemberId' in data) || isValidId(data.inviteMemberId))
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 254
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
+        && data.role in ['owner', 'approver', 'buyer', 'viewer']
+        && isValidIsoDate(data.joinedAtIso)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidOrgAuditLog(data, orgId) {
+      return data.keys().hasAll([
+          'ownerId', 'orgId', 'actorEmail', 'actorName', 'actorRole',
+          'action', 'targetLabel', 'detail', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'orgId', 'actorEmail', 'actorName', 'actorRole',
+          'action', 'targetLabel', 'detail', 'createdAt'
+        ])
+        && isValidId(data.ownerId)
+        && isValidId(data.orgId)
+        && data.orgId == orgId
+        && data.actorEmail is string && data.actorEmail.size() <= 254
+        && data.actorName is string && data.actorName.size() >= 1 && data.actorName.size() <= 120
+        && data.actorRole in ['owner', 'approver', 'buyer', 'viewer']
+        && data.action in [
+          'member_invited', 'member_role_changed', 'member_removed',
+          'policy_updated', 'dispute_approved', 'dispute_rejected',
+          'dispute_logged', 'plan_updated', 'settings_updated'
+        ]
+        && data.targetLabel is string && data.targetLabel.size() >= 1 && data.targetLabel.size() <= 180
+        && data.detail is string && data.detail.size() <= 600
+        && data.createdAt is timestamp;
+    }
+
+    function isValidSyncedBill(data) {
+      return data.keys().hasAll([
+          'ownerId', 'source', 'externalBillId', 'vendorId', 'vendorName',
+          'invoiceNumber', 'billDate', 'currency', 'totalBilled',
+          'overchargeAmount', 'shrinkflationCount', 'auditStatus', 'lines',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'orgId', 'source', 'externalBillId', 'vendorId', 'vendorName',
+          'invoiceNumber', 'billDate', 'currency', 'totalBilled',
+          'overchargeAmount', 'shrinkflationCount', 'auditStatus',
+          'qboVendorCreditId', 'lines', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && (!('orgId' in data) || isValidId(data.orgId))
+        && data.source in ['quickbooks', 'gmail', 'inbox_webhook', 'manual']
+        && data.externalBillId is string && data.externalBillId.size() >= 1 && data.externalBillId.size() <= 128
+        && data.vendorId is string && data.vendorId.size() <= 128
+        && data.vendorName is string && data.vendorName.size() >= 1 && data.vendorName.size() <= 120
+        && data.invoiceNumber is string && data.invoiceNumber.size() >= 1 && data.invoiceNumber.size() <= 80
+        && isValidIsoDate(data.billDate)
+        && isValidCurrency(data.currency)
+        && data.totalBilled is number && data.totalBilled >= 0 && data.totalBilled <= 100000000
+        && data.overchargeAmount is number && data.overchargeAmount >= 0 && data.overchargeAmount <= 100000000
+        && data.shrinkflationCount is int && data.shrinkflationCount >= 0 && data.shrinkflationCount <= 300
+        && data.auditStatus in ['pending', 'overcharge_flagged', 'clean', 'disputed', 'credit_posted']
+        && (!('qboVendorCreditId' in data) || (data.qboVendorCreditId is string && data.qboVendorCreditId.size() <= 128))
+        && data.lines is list && data.lines.size() <= 200
+        && (data.lines.size() == 0 || data.lines[0] is map)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidBenchmarkContribution(data) {
+      return data.keys().hasAll([
+          'ownerId', 'vertical', 'region', 'distributorKey',
+          'canonicalSkuKey', 'normalizedUnit', 'effectiveUnitPriceUsd',
+          'observedMonth', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'vertical', 'region', 'distributorKey',
+          'canonicalSkuKey', 'normalizedUnit', 'effectiveUnitPriceUsd',
+          'observedMonth', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.vertical in ['foodservice', 'wholesale_distribution', 'retail_cpg', 'manufacturing']
+        && data.region in ['us_northeast', 'us_midwest', 'us_west', 'us_south', 'eu_uk', 'global']
+        && data.distributorKey is string && data.distributorKey.size() >= 1 && data.distributorKey.size() <= 64 && data.distributorKey.matches('^[a-z0-9_]+$')
+        && data.canonicalSkuKey is string && data.canonicalSkuKey.size() >= 1 && data.canonicalSkuKey.size() <= 64
+        && data.normalizedUnit is string && data.normalizedUnit.size() >= 1 && data.normalizedUnit.size() <= 24
+        && data.effectiveUnitPriceUsd is number && data.effectiveUnitPriceUsd > 0 && data.effectiveUnitPriceUsd <= 1000000
+        && data.observedMonth is string && data.observedMonth.size() == 7 && data.observedMonth.matches('^[0-9]{4}-[0-9]{2}$')
+        && data.updatedAt is timestamp;
+    }
+
+    // ---------------------------------------------------------
+    // Collection: /users/{userId}
+    // ---------------------------------------------------------
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+
+      allow create: if isVerifiedUser()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && isOwner(userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'photoURL', 'updatedAt']);
+
+      allow delete: if isVerifiedUser() && isValidId(userId) && isOwner(userId);
+
+      // User-owned directory of joined workspaces (enables multi-workspace switcher without collectionGroup wildcards)
+      match /memberships/{orgId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(orgId);
+        allow list: if isOwner(userId) && isValidId(userId);
+
+        allow create: if isVerifiedUser()
+          && isOwner(userId)
+          && isValidId(userId)
+          && isValidId(orgId)
+          && isValidUserOrgMembership(incoming(), userId, orgId)
+          && incoming().updatedAt == request.time
+          && existsAfter(orgMemberAccessPath(orgId, userId))
+          && getAfter(orgMemberAccessPath(orgId, userId)).data.role == incoming().role
+          && (
+            (existsAfter(orgPath(orgId)) && incoming().ownerId == getAfter(orgPath(orgId)).data.ownerId)
+            || (exists(orgPath(orgId)) && incoming().ownerId == orgOwnerId(orgId))
+          );
+
+        allow update: if isVerifiedUser()
+          && isOwner(userId)
+          && isValidId(userId)
+          && isValidId(orgId)
+          && isValidUserOrgMembership(incoming(), userId, orgId)
+          && incoming().uid == existing().uid
+          && incoming().orgId == existing().orgId
+          && incoming().ownerId == existing().ownerId
+          && incoming().updatedAt == request.time
+          && isOrgMember(orgId)
+          && incoming().role == orgMemberRole(orgId)
+          && incoming().diff(existing()).affectedKeys().hasOnly(['orgName', 'role', 'updatedAt']);
+
+        allow delete: if isVerifiedUser() && isValidId(userId) && isValidId(orgId) && isOwner(userId);
+      }
+    }
+
+    // ---------------------------------------------------------
+    // Collection: /vendors/{vendorId}
+    // ---------------------------------------------------------
+    match /vendors/{vendorId} {
+      allow get: if isSignedIn() && isValidId(vendorId) && canReadOrgScoped(existing());
+      allow list: if isSignedIn() && canReadOrgScopedList(existing());
+
+      allow create: if isVerifiedUser()
+        && isValidId(vendorId)
+        && isValidVendor(incoming())
+        && canWriteOrgScoped(incoming(), ['owner', 'buyer'])
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(vendorId)
+        && isValidVendor(incoming())
+        && canWriteOrgScoped(existing(), ['owner', 'buyer'])
+        && incoming().ownerId == existing().ownerId
+        && isSameOptionalOrg(existing(), incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'category', 'currency', 'contactEmail', 'notes', 'updatedAt']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['defaultMapping', 'updatedAt']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['snapshotCount', 'latestSnapshotDate', 'latestSkuCount', 'defaultMapping', 'updatedAt']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['snapshotCount', 'latestSnapshotDate', 'latestSkuCount', 'updatedAt'])
+        );
+
+      allow delete: if isVerifiedUser()
+        && isValidId(vendorId)
+        && canWriteOrgScoped(existing(), ['owner', 'buyer']);
+
+      match /snapshots/{snapshotId} {
+        allow get: if isSignedIn()
+          && isValidId(vendorId)
+          && isValidId(snapshotId)
+          && canReadVendor(vendorId)
+          && existing().ownerId == vendorOwnerId(vendorId);
+
+        allow list: if isSignedIn()
+          && isValidId(vendorId)
+          && canReadVendor(vendorId)
+          && existing().ownerId == vendorOwnerId(vendorId);
+
+        allow create: if isVerifiedUser()
+          && isValidId(vendorId)
+          && isValidId(snapshotId)
+          && isValidCatalogSnapshot(incoming(), vendorId)
+          && incoming().createdAt == request.time
+          && canWriteVendorAfter(vendorId)
+          && incoming().ownerId == vendorOwnerIdAfter(vendorId);
+
+        allow update: if isVerifiedUser()
+          && isValidId(vendorId)
+          && isValidId(snapshotId)
+          && isValidCatalogSnapshot(incoming(), vendorId)
+          && canWriteVendor(vendorId)
+          && existing().ownerId == vendorOwnerId(vendorId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().vendorId == existing().vendorId
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly(['label', 'effectiveDate']);
+
+        allow delete: if isVerifiedUser()
+          && isValidId(vendorId)
+          && isValidId(snapshotId)
+          && canWriteVendor(vendorId)
+          && existing().ownerId == vendorOwnerId(vendorId);
+
+        match /chunks/{chunkId} {
+          allow get: if isSignedIn()
+            && isValidId(vendorId)
+            && isValidId(snapshotId)
+            && isValidId(chunkId)
+            && canReadVendor(vendorId)
+            && existing().ownerId == vendorOwnerId(vendorId);
+
+          allow list: if isSignedIn()
+            && isValidId(vendorId)
+            && isValidId(snapshotId)
+            && canReadVendor(vendorId)
+            && existing().ownerId == vendorOwnerId(vendorId);
+
+          allow create: if isVerifiedUser()
+            && isValidId(vendorId)
+            && isValidId(snapshotId)
+            && isValidId(chunkId)
+            && isValidSnapshotChunk(incoming(), vendorId, snapshotId)
+            && incoming().createdAt == request.time
+            && canWriteVendorAfter(vendorId)
+            && incoming().ownerId == vendorOwnerIdAfter(vendorId);
+
+          allow update: if false;
+
+          allow delete: if isVerifiedUser()
+            && isValidId(vendorId)
+            && isValidId(snapshotId)
+            && isValidId(chunkId)
+            && canWriteVendor(vendorId)
+            && existing().ownerId == vendorOwnerId(vendorId);
+        }
+      }
+
+      match /skuVolumes/{skuKey} {
+        allow get: if isSignedIn()
+          && isValidId(vendorId)
+          && isValidId(skuKey)
+          && canReadVendor(vendorId)
+          && existing().ownerId == vendorOwnerId(vendorId);
+
+        allow list: if isSignedIn()
+          && isValidId(vendorId)
+          && canReadVendor(vendorId)
+          && existing().ownerId == vendorOwnerId(vendorId);
+
+        allow create: if isVerifiedUser()
+          && isValidId(vendorId)
+          && isValidId(skuKey)
+          && isValidSkuVolume(incoming(), vendorId)
+          && incoming().updatedAt == request.time
+          && canWriteVendorAfter(vendorId)
+          && incoming().ownerId == vendorOwnerIdAfter(vendorId);
+
+        allow update: if isVerifiedUser()
+          && isValidId(vendorId)
+          && isValidId(skuKey)
+          && isValidSkuVolume(incoming(), vendorId)
+          && canWriteVendor(vendorId)
+          && existing().ownerId == vendorOwnerId(vendorId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().vendorId == existing().vendorId
+          && incoming().normalizedSku == existing().normalizedSku
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['monthlyQty', 'rawSku', 'updatedAt']);
+
+        allow delete: if isVerifiedUser()
+          && isValidId(vendorId)
+          && isValidId(skuKey)
+          && canWriteVendor(vendorId)
+          && existing().ownerId == vendorOwnerId(vendorId);
+      }
+    }
+
+    // ---------------------------------------------------------
+    // Collection: /disputes/{disputeId}
+    // ---------------------------------------------------------
+    match /disputes/{disputeId} {
+      allow get: if isSignedIn() && isValidId(disputeId) && canReadOrgScoped(existing());
+      allow list: if isSignedIn() && canReadOrgScopedList(existing());
+
+      allow create: if isVerifiedUser()
+        && isValidId(disputeId)
+        && isValidDispute(incoming())
+        && canWriteOrgScoped(incoming(), ['owner', 'buyer', 'approver'])
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(disputeId)
+        && isValidDispute(incoming())
+        && existing().ownerId == incoming().ownerId
+        && isSameOptionalOrg(existing(), incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action: Update Negotiation Status / Recovery
+          (
+            canWriteOrgScoped(existing(), ['owner', 'buyer', 'approver']) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'recoveredAmount', 'counterOfferNote', 'updatedAt'])
+          ) ||
+          // Action: Link Posted QuickBooks VendorCredit ID
+          (
+            canWriteOrgScoped(existing(), ['owner', 'buyer', 'approver']) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['qboVendorCreditId', 'status', 'recoveredAmount', 'updatedAt'])
+          ) ||
+          // Action: Finance / Manager Approval Sign-Off (threshold-aware RBAC)
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly(['approvalStatus', 'updatedAt']) &&
+            (
+              canWriteOrgScoped(existing(), ['owner', 'approver']) ||
+              (
+                'orgId' in existing()
+                && isOrgRole(existing().orgId, ['buyer'])
+                && existing().ownerId == orgOwnerId(existing().orgId)
+                && !isOrgApprovalRequired(existing().orgId, existing())
+              )
+            )
+          )
+        );
+
+      allow delete: if isVerifiedUser()
+        && isValidId(disputeId)
+        && canWriteOrgScoped(existing(), ['owner', 'buyer']);
+    }
+
+    // ---------------------------------------------------------
+    // Collection: /workspaceSettings/{userId}
+    // ---------------------------------------------------------
+    match /workspaceSettings/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+
+      allow create: if isVerifiedUser()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidWorkspaceSettings(incoming(), userId)
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(userId)
+        && isValidWorkspaceSettings(incoming(), userId)
+        && isOwner(userId)
+        && incoming().uid == existing().uid
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'inboundAlias', 'inboundWebhookToken', 'alertMinHikePct', 'alertMinOvercharge',
+          'alertOnShrinkflation', 'alertOnSurcharges', 'slackWebhookUrl',
+          'notifyEmailEnabled', 'targetMarginFloorPct', 'baseCurrency',
+          'invoiceToleranceAmount', 'invoiceTolerancePct', 'monthlyAiExtractions',
+          'aiUsageMonth', 'outboundWebhookUrl', 'outboundWebhookSecret',
+          'outboundWebhookEnabled', 'outboundWebhookEvents',
+          'benchmarkOptIn', 'workspaceVertical', 'workspaceRegion', 'updatedAt'
+        ]);
+
+      allow delete: if isVerifiedUser() && isValidId(userId) && isOwner(userId);
+    }
+
+    // ---------------------------------------------------------
+    // Collection: /workspaceDrafts/{userId}
+    // ---------------------------------------------------------
+    match /workspaceDrafts/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+
+      allow create: if isVerifiedUser()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidWorkspaceDrafts(incoming(), userId)
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(userId)
+        && isValidWorkspaceDrafts(incoming(), userId)
+        && isOwner(userId)
+        && incoming().uid == existing().uid
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'rfqBasket', 'rfqQuotes', 'rfqSourceLabel', 'savedRfqScenarios',
+          'storeProducts', 'skuCrosswalk', 'invoiceDraft', 'invoiceAuditHistory', 'updatedAt'
+        ]);
+
+      allow delete: if isVerifiedUser() && isValidId(userId) && isOwner(userId);
+    }
+
+    // ---------------------------------------------------------
+    // Collection: /organizations/{orgId}
+    // ---------------------------------------------------------
+    match /organizations/{orgId} {
+      allow get: if isSignedIn()
+        && isValidId(orgId)
+        && (existing().ownerId == request.auth.uid || isOrgMember(orgId));
+      allow list: if isSignedIn()
+        && (existing().ownerId == request.auth.uid || isOrgMember(orgId));
+
+      allow create: if isVerifiedUser()
+        && isValidId(orgId)
+        && isValidOrganization(incoming())
+        && incoming().planTier == 'free'
+        && incoming().billingStatus in ['active', 'trialing']
+        && !('stripeCustomerId' in incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(orgId)
+        && isValidOrganization(incoming())
+        && existing().ownerId == request.auth.uid
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().planTier == existing().planTier
+        && incoming().billingCadence == existing().billingCadence
+        && incoming().billingStatus == existing().billingStatus
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'approvalThresholdAmount', 'requireApprovalOnShrinkflation', 'updatedAt'
+        ]);
+
+      allow delete: if isVerifiedUser() && isValidId(orgId) && existing().ownerId == request.auth.uid;
+
+      match /members/{memberId} {
+        allow get: if isSignedIn()
+          && isValidId(orgId)
+          && isValidId(memberId)
+          && (
+            isOrgOwner(orgId)
+            || isOrgMember(orgId)
+            || (hasVerifiedEmail() && existing().email == request.auth.token.email.lower())
+          );
+
+        allow list: if isSignedIn()
+          && isValidId(orgId)
+          && (
+            isOrgOwner(orgId)
+            || isOrgMember(orgId)
+            || (hasVerifiedEmail() && existing().email == request.auth.token.email.lower())
+          );
+
+        allow create: if isVerifiedUser()
+          && isValidId(orgId)
+          && isValidId(memberId)
+          && isValidOrgMember(incoming(), orgId)
+          && isOrgOwnerAfter(orgId)
+          && incoming().ownerId == getAfter(orgPath(orgId)).data.ownerId
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+
+        allow update: if isVerifiedUser()
+          && isValidId(orgId)
+          && isValidId(memberId)
+          && isValidOrgMember(incoming(), orgId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().orgId == existing().orgId
+          && incoming().email == existing().email
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            // Action A: Org Owner updating member role or display details
+            (
+              isOrgOwner(orgId)
+              && existing().ownerId == request.auth.uid
+              && (
+                incoming().diff(existing()).affectedKeys().hasOnly(['role', 'updatedAt']) ||
+                incoming().diff(existing()).affectedKeys().hasOnly(['role', 'displayName', 'status', 'updatedAt'])
+              )
+            ) ||
+            // Action B: Verified invitee claiming pending invite atomically with memberAccess/{uid}
+            (
+              hasVerifiedEmail()
+              && existing().status == 'invited'
+              && existing().email == request.auth.token.email.lower()
+              && incoming().role == existing().role
+              && incoming().status == 'active'
+              && 'memberUid' in incoming()
+              && incoming().memberUid == request.auth.uid
+              && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'memberUid', 'displayName', 'joinedAtIso', 'updatedAt'])
+              && existsAfter(orgMemberAccessPath(orgId, request.auth.uid))
+              && getAfter(orgMemberAccessPath(orgId, request.auth.uid)).data.role == existing().role
+            )
+          );
+
+        allow delete: if isVerifiedUser()
+          && isValidId(orgId)
+          && isValidId(memberId)
+          && existing().ownerId == request.auth.uid
+          && isOrgOwner(orgId);
+      }
+
+      match /memberAccess/{memberUid} {
+        allow get: if isSignedIn()
+          && isValidId(orgId)
+          && isValidId(memberUid)
+          && (request.auth.uid == memberUid || isOrgOwner(orgId));
+
+        allow list: if isSignedIn()
+          && isValidId(orgId)
+          && (isOrgOwner(orgId) || existing().memberUid == request.auth.uid);
+
+        allow create: if isVerifiedUser()
+          && isValidId(orgId)
+          && isValidId(memberUid)
+          && request.auth.uid == memberUid
+          && isValidOrgMemberAccess(incoming(), orgId, memberUid)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && (
+            // Case A: Org owner bootstrapping own synchronous owner access grant
+            (
+              incoming().role == 'owner'
+              && !('inviteMemberId' in incoming())
+              && isOrgOwnerAfter(orgId)
+              && incoming().ownerId == getAfter(orgPath(orgId)).data.ownerId
+            ) ||
+            // Case B: Verified email invitee claiming invited role without escalation
+            (
+              hasVerifiedEmail()
+              && 'inviteMemberId' in incoming()
+              && isValidId(incoming().inviteMemberId)
+              && exists(/databases/$(database)/documents/organizations/$(orgId)/members/$(incoming().inviteMemberId))
+              && get(/databases/$(database)/documents/organizations/$(orgId)/members/$(incoming().inviteMemberId)).data.email == request.auth.token.email.lower()
+              && get(/databases/$(database)/documents/organizations/$(orgId)/members/$(incoming().inviteMemberId)).data.status == 'invited'
+              && get(/databases/$(database)/documents/organizations/$(orgId)/members/$(incoming().inviteMemberId)).data.role == incoming().role
+              && get(/databases/$(database)/documents/organizations/$(orgId)/members/$(incoming().inviteMemberId)).data.ownerId == incoming().ownerId
+              && incoming().ownerId == orgOwnerId(orgId)
+            )
+          );
+
+        allow update: if isVerifiedUser()
+          && isValidId(orgId)
+          && isValidId(memberUid)
+          && isOrgOwner(orgId)
+          && isValidOrgMemberAccess(incoming(), orgId, memberUid)
+          && incoming().ownerId == existing().ownerId
+          && incoming().orgId == existing().orgId
+          && incoming().memberUid == existing().memberUid
+          && incoming().email == existing().email
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'updatedAt']);
+
+        allow delete: if isVerifiedUser()
+          && isValidId(orgId)
+          && isValidId(memberUid)
+          && (request.auth.uid == memberUid || isOrgOwner(orgId));
+      }
+
+      match /auditLogs/{logId} {
+        allow get: if isSignedIn()
+          && isValidId(orgId)
+          && isValidId(logId)
+          && (isOrgOwner(orgId) || isOrgMember(orgId));
+
+        allow list: if isSignedIn()
+          && isValidId(orgId)
+          && (isOrgOwner(orgId) || isOrgMember(orgId));
+
+        allow create: if isVerifiedUser()
+          && isValidId(orgId)
+          && isValidId(logId)
+          && isValidOrgAuditLog(incoming(), orgId)
+          && incoming().createdAt == request.time
+          && (
+            (isOrgOwnerAfter(orgId) && incoming().ownerId == getAfter(orgPath(orgId)).data.ownerId)
+            || (
+              isOrgMember(orgId)
+              && incoming().ownerId == orgOwnerId(orgId)
+              && incoming().actorRole == orgMemberRole(orgId)
+            )
+          );
+
+        // Append-only immutable compliance trail
+        allow update: if false;
+        allow delete: if false;
+      }
+    }
+
+    // ---------------------------------------------------------
+    // Collection: /syncedBills/{billId}
+    // ---------------------------------------------------------
+    match /syncedBills/{billId} {
+      allow get: if isSignedIn() && isValidId(billId) && canReadOrgScoped(existing());
+      allow list: if isSignedIn() && canReadOrgScopedList(existing());
+
+      allow create: if isVerifiedUser()
+        && isValidId(billId)
+        && isValidSyncedBill(incoming())
+        && canWriteOrgScoped(incoming(), ['owner', 'buyer', 'approver'])
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(billId)
+        && isValidSyncedBill(incoming())
+        && canWriteOrgScoped(existing(), ['owner', 'buyer', 'approver'])
+        && incoming().ownerId == existing().ownerId
+        && isSameOptionalOrg(existing(), incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'auditStatus', 'overchargeAmount', 'shrinkflationCount', 'qboVendorCreditId', 'updatedAt'
+          ]) ||
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'totalBilled', 'overchargeAmount', 'shrinkflationCount', 'auditStatus', 'qboVendorCreditId', 'lines', 'updatedAt'
+          ])
+        );
+
+      allow delete: if isVerifiedUser()
+        && isValidId(billId)
+        && canWriteOrgScoped(existing(), ['owner', 'buyer']);
+    }
+
+    // ---------------------------------------------------------
+    // Collection: /benchmarkContributions/{contribId}
+    // Strictly owner-only audit records. Peer cohort percentiles are aggregated exclusively server-side.
+    // ---------------------------------------------------------
+    match /benchmarkContributions/{contribId} {
+      allow get: if isSignedIn() && isValidId(contribId) && existing().ownerId == request.auth.uid;
+      allow list: if isSignedIn() && existing().ownerId == request.auth.uid;
+
+      allow create: if isVerifiedUser()
+        && isValidId(contribId)
+        && isValidBenchmarkContribution(incoming())
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(contribId)
+        && isValidBenchmarkContribution(incoming())
+        && existing().ownerId == request.auth.uid
+        && incoming().ownerId == existing().ownerId
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'vertical', 'region', 'effectiveUnitPriceUsd', 'normalizedUnit', 'observedMonth', 'updatedAt'
+        ]);
+
+      allow delete: if isVerifiedUser() && isValidId(contribId) && existing().ownerId == request.auth.uid;
+    }
+  }
+}

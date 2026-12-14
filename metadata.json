@@ -1,0 +1,6 @@
+{
+  "name": "RateBook",
+  "description": "Compare old and new supplier price lists (PDF, Excel, CSV) in seconds to catch hidden price hikes, pack-size shrinkflation, and SKU changes.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

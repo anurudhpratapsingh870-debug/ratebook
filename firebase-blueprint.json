@@ -1,0 +1,391 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private authenticated buyer profile containing PII (owner-only access).",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "email": { "type": "string", "format": "email", "maxLength": 254 },
+        "photoURL": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "email", "photoURL", "createdAt", "updatedAt"]
+    },
+    "Vendor": {
+      "title": "Vendor",
+      "description": "Saved supplier workspace with remembered column mapping and summary metrics.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "orgId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "category": { "type": "string", "maxLength": 80 },
+        "currency": { "type": "string", "minLength": 3, "maxLength": 3, "pattern": "^[A-Z]{3}$" },
+        "contactEmail": { "type": "string", "maxLength": 254 },
+        "notes": { "type": "string", "maxLength": 1200 },
+        "defaultMapping": { "type": "object" },
+        "snapshotCount": { "type": "integer" },
+        "latestSnapshotDate": { "type": "string", "maxLength": 20 },
+        "latestSkuCount": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId", "name", "category", "currency", "contactEmail",
+        "notes", "defaultMapping", "snapshotCount", "latestSnapshotDate",
+        "latestSkuCount", "createdAt", "updatedAt"
+      ]
+    },
+    "CatalogSnapshot": {
+      "title": "CatalogSnapshot",
+      "description": "Point-in-time supplier catalog snapshot used for auto-diffing and 12-month SKU price history.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "vendorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "label": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "effectiveDate": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "fileName": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "currency": { "type": "string", "minLength": 3, "maxLength": 3, "pattern": "^[A-Z]{3}$" },
+        "skuCount": { "type": "integer" },
+        "chunkCount": { "type": "integer" },
+        "items": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "vendorId", "label", "effectiveDate", "fileName", "currency", "skuCount", "items", "createdAt"]
+    },
+    "SnapshotChunk": {
+      "title": "SnapshotChunk",
+      "description": "Overflow chunk of up to 400 SKU line items for large catalog snapshots (up to 5,000 total SKUs).",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "vendorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "snapshotId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "chunkIndex": { "type": "integer" },
+        "items": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "vendorId", "snapshotId", "chunkIndex", "items", "createdAt"]
+    },
+    "SkuVolume": {
+      "title": "SkuVolume",
+      "description": "Persisted monthly unit purchase volume for a SKU within a vendor workspace.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "vendorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "normalizedSku": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "rawSku": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "monthlyQty": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "vendorId", "normalizedSku", "rawSku", "monthlyQty", "updatedAt"]
+    },
+    "Dispute": {
+      "title": "Dispute",
+      "description": "Tracked supplier price-hike, shrinkflation, or invoice overcharge dispute with ROI recovery and sign-off trail.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "orgId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "vendorId": { "type": "string", "maxLength": 128 },
+        "vendorName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "type": { "type": "string", "enum": ["price_hike", "shrinkflation", "invoice_overcharge"] },
+        "referenceLabel": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "currency": { "type": "string", "minLength": 3, "maxLength": 3, "pattern": "^[A-Z]{3}$" },
+        "claimedAmount": { "type": "number" },
+        "recoveredAmount": { "type": "number" },
+        "status": { "type": "string", "enum": ["draft", "sent", "countered", "resolved", "rejected"] },
+        "approvalStatus": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "counterOfferNote": { "type": "string", "maxLength": 600 },
+        "emailSubject": { "type": "string", "maxLength": 200 },
+        "emailBody": { "type": "string", "maxLength": 4000 },
+        "qboVendorCreditId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId", "vendorId", "vendorName", "type", "referenceLabel",
+        "currency", "claimedAmount", "recoveredAmount", "status",
+        "approvalStatus", "counterOfferNote", "emailSubject", "emailBody",
+        "createdAt", "updatedAt"
+      ]
+    },
+    "WorkspaceSettings": {
+      "title": "WorkspaceSettings",
+      "description": "Owner-only alert rules, forwarding inbox alias, margin floor, and FX base currency settings.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "inboundAlias": { "type": "string", "maxLength": 160 },
+        "inboundWebhookToken": { "type": "string", "maxLength": 128 },
+        "alertMinHikePct": { "type": "number" },
+        "alertMinOvercharge": { "type": "number" },
+        "alertOnShrinkflation": { "type": "boolean" },
+        "alertOnSurcharges": { "type": "boolean" },
+        "slackWebhookUrl": { "type": "string", "maxLength": 400 },
+        "notifyEmailEnabled": { "type": "boolean" },
+        "targetMarginFloorPct": { "type": "number" },
+        "baseCurrency": { "type": "string", "minLength": 3, "maxLength": 3, "pattern": "^[A-Z]{3}$" },
+        "invoiceToleranceAmount": { "type": "number" },
+        "invoiceTolerancePct": { "type": "number" },
+        "monthlyAiExtractions": { "type": "integer" },
+        "aiUsageMonth": { "type": "string", "maxLength": 10 },
+        "outboundWebhookUrl": { "type": "string", "maxLength": 500 },
+        "outboundWebhookSecret": { "type": "string", "maxLength": 160 },
+        "outboundWebhookEnabled": { "type": "boolean" },
+        "outboundWebhookEvents": { "type": "array" },
+        "benchmarkOptIn": { "type": "boolean" },
+        "workspaceVertical": { "type": "string", "enum": ["foodservice", "wholesale_distribution", "retail_cpg", "manufacturing"] },
+        "workspaceRegion": { "type": "string", "enum": ["us_northeast", "us_midwest", "us_west", "us_south", "eu_uk", "global"] },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "uid", "inboundAlias", "alertMinHikePct", "alertMinOvercharge",
+        "alertOnShrinkflation", "alertOnSurcharges", "slackWebhookUrl",
+        "notifyEmailEnabled", "targetMarginFloorPct", "baseCurrency", "updatedAt"
+      ]
+    },
+    "WorkspaceDrafts": {
+      "title": "WorkspaceDrafts",
+      "description": "Owner-only synced RFQ basket/quotes, retail store products, and active invoice audit draft.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "rfqBasket": { "type": "array" },
+        "rfqQuotes": { "type": "array" },
+        "rfqSourceLabel": { "type": "string", "maxLength": 200 },
+        "savedRfqScenarios": { "type": "array" },
+        "storeProducts": { "type": "array" },
+        "skuCrosswalk": { "type": "array" },
+        "invoiceDraft": { "type": "object" },
+        "invoiceAuditHistory": { "type": "array" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "rfqBasket", "rfqQuotes", "rfqSourceLabel", "storeProducts", "invoiceDraft", "updatedAt"]
+    },
+    "Organization": {
+      "title": "Organization",
+      "description": "Multi-user procurement workspace configuration, subscription plan tier, and finance approval policy.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "planTier": { "type": "string", "enum": ["free", "pro", "growth", "team"] },
+        "billingCadence": { "type": "string", "enum": ["monthly", "annual"] },
+        "billingStatus": { "type": "string", "enum": ["active", "trialing", "past_due", "canceled"] },
+        "approvalThresholdAmount": { "type": "number" },
+        "requireApprovalOnShrinkflation": { "type": "boolean" },
+        "stripeCustomerId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId", "name", "planTier", "billingCadence", "billingStatus",
+        "approvalThresholdAmount", "requireApprovalOnShrinkflation", "createdAt", "updatedAt"
+      ]
+    },
+    "OrgMember": {
+      "title": "OrgMember",
+      "description": "Role-based organization member (owner, approver, buyer, viewer) scoped to parent organization.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "orgId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "memberUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 254 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "role": { "type": "string", "enum": ["owner", "approver", "buyer", "viewer"] },
+        "status": { "type": "string", "enum": ["active", "invited"] },
+        "invitedBy": { "type": "string", "maxLength": 254 },
+        "joinedAtIso": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId", "orgId", "email", "displayName", "role",
+        "status", "invitedBy", "joinedAtIso", "createdAt", "updatedAt"
+      ]
+    },
+    "OrgMemberAccess": {
+      "title": "OrgMemberAccess",
+      "description": "Verified UID-keyed organization membership grant used by security rules for synchronous multi-user RBAC revocation.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "orgId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "memberUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "inviteMemberId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 254 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "role": { "type": "string", "enum": ["owner", "approver", "buyer", "viewer"] },
+        "joinedAtIso": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId", "orgId", "memberUid", "email", "displayName",
+        "role", "joinedAtIso", "createdAt", "updatedAt"
+      ]
+    },
+    "UserOrgMembership": {
+      "title": "UserOrgMembership",
+      "description": "User-owned index of joined team or client workspaces for multi-workspace switching.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "orgId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "orgName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "role": { "type": "string", "enum": ["owner", "approver", "buyer", "viewer"] },
+        "joinedAtIso": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "orgId", "ownerId", "orgName", "role", "joinedAtIso", "updatedAt"]
+    },
+    "OrgAuditLog": {
+      "title": "OrgAuditLog",
+      "description": "Immutable append-only compliance log of approvals, role updates, and policy changes.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "orgId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "actorEmail": { "type": "string", "maxLength": 254 },
+        "actorName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "actorRole": { "type": "string", "enum": ["owner", "approver", "buyer", "viewer"] },
+        "action": {
+          "type": "string",
+          "enum": [
+            "member_invited", "member_role_changed", "member_removed",
+            "policy_updated", "dispute_approved", "dispute_rejected",
+            "dispute_logged", "plan_updated", "settings_updated"
+          ]
+        },
+        "targetLabel": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "detail": { "type": "string", "maxLength": 600 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId", "orgId", "actorEmail", "actorName", "actorRole",
+        "action", "targetLabel", "detail", "createdAt"
+      ]
+    },
+    "SyncedBill": {
+      "title": "SyncedBill",
+      "description": "Owner-scoped supplier bill synced from QuickBooks Online, Gmail, or passive bills inbox for overcharge auditing.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "orgId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "source": { "type": "string", "enum": ["quickbooks", "gmail", "inbox_webhook", "manual"] },
+        "externalBillId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "vendorId": { "type": "string", "maxLength": 128 },
+        "vendorName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "invoiceNumber": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "billDate": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "currency": { "type": "string", "minLength": 3, "maxLength": 3, "pattern": "^[A-Z]{3}$" },
+        "totalBilled": { "type": "number" },
+        "overchargeAmount": { "type": "number" },
+        "shrinkflationCount": { "type": "integer" },
+        "auditStatus": { "type": "string", "enum": ["pending", "overcharge_flagged", "clean", "disputed", "credit_posted"] },
+        "qboVendorCreditId": { "type": "string", "maxLength": 128 },
+        "lines": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId", "source", "externalBillId", "vendorId", "vendorName",
+        "invoiceNumber", "billDate", "currency", "totalBilled",
+        "overchargeAmount", "shrinkflationCount", "auditStatus", "lines",
+        "createdAt", "updatedAt"
+      ]
+    },
+    "BenchmarkContribution": {
+      "title": "BenchmarkContribution",
+      "description": "PII-free opt-in anonymized SKU unit-price signal for give-to-get vertical peer benchmarking.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "vertical": { "type": "string", "enum": ["foodservice", "wholesale_distribution", "retail_cpg", "manufacturing"] },
+        "region": { "type": "string", "enum": ["us_northeast", "us_midwest", "us_west", "us_south", "eu_uk", "global"] },
+        "distributorKey": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-z0-9_]+$" },
+        "canonicalSkuKey": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "normalizedUnit": { "type": "string", "minLength": 1, "maxLength": 24 },
+        "effectiveUnitPriceUsd": { "type": "number" },
+        "observedMonth": { "type": "string", "minLength": 7, "maxLength": 7, "pattern": "^[0-9]{4}-[0-9]{2}$" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId", "vertical", "region", "distributorKey",
+        "canonicalSkuKey", "normalizedUnit", "effectiveUnitPriceUsd",
+        "observedMonth", "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Owner-only private user profile."
+    },
+    "/users/{userId}/memberships/{orgId}": {
+      "schema": { "$ref": "#/entities/UserOrgMembership" },
+      "description": "Owner-only index of organizations the user has joined via verified email invites."
+    },
+    "/vendors/{vendorId}": {
+      "schema": { "$ref": "#/entities/Vendor" },
+      "description": "Buyer-owned or organization-shared supplier workspace."
+    },
+    "/vendors/{vendorId}/snapshots/{snapshotId}": {
+      "schema": { "$ref": "#/entities/CatalogSnapshot" },
+      "description": "Chronological supplier catalog snapshots (primary inline chunk)."
+    },
+    "/vendors/{vendorId}/snapshots/{snapshotId}/chunks/{chunkId}": {
+      "schema": { "$ref": "#/entities/SnapshotChunk" },
+      "description": "Overflow SKU chunks enabling up to 5,000 SKUs per catalog snapshot."
+    },
+    "/vendors/{vendorId}/skuVolumes/{skuKey}": {
+      "schema": { "$ref": "#/entities/SkuVolume" },
+      "description": "Saved monthly unit purchase volumes per SKU."
+    },
+    "/disputes/{disputeId}": {
+      "schema": { "$ref": "#/entities/Dispute" },
+      "description": "Organization-scoped supplier pushback, credit memo recovery, and Finance Approver sign-off log."
+    },
+    "/workspaceSettings/{userId}": {
+      "schema": { "$ref": "#/entities/WorkspaceSettings" },
+      "description": "Owner-only inbound alert thresholds, forwarding alias, and margin floor preferences."
+    },
+    "/workspaceDrafts/{userId}": {
+      "schema": { "$ref": "#/entities/WorkspaceDrafts" },
+      "description": "Owner-only synced RFQ, retail margin store SKUs, and active invoice audit draft."
+    },
+    "/organizations/{orgId}": {
+      "schema": { "$ref": "#/entities/Organization" },
+      "description": "Organization profile, subscription tier, and approval threshold policy."
+    },
+    "/organizations/{orgId}/members/{memberId}": {
+      "schema": { "$ref": "#/entities/OrgMember" },
+      "description": "Role-based organization member invites and active directory records."
+    },
+    "/organizations/{orgId}/memberAccess/{memberUid}": {
+      "schema": { "$ref": "#/entities/OrgMemberAccess" },
+      "description": "UID-keyed active membership authorization grants enforced by Firestore rules."
+    },
+    "/organizations/{orgId}/auditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/OrgAuditLog" },
+      "description": "Immutable append-only compliance audit trail for approvals and team governance."
+    },
+    "/syncedBills/{billId}": {
+      "schema": { "$ref": "#/entities/SyncedBill" },
+      "description": "Organization-scoped supplier bills synced from QuickBooks Online, Gmail, or passive bills inbox."
+    },
+    "/benchmarkContributions/{contribId}": {
+      "schema": { "$ref": "#/entities/BenchmarkContribution" },
+      "description": "Owner-only anonymized SKU unit-price audit records (peer aggregation served exclusively via backend k-anonymity API)."
+    }
+  }
+}

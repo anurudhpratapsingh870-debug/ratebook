@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>RateBook – Supplier Price List Diff & Shrinkflation Detector</title>
+    <meta
+      name="description"
+      content="Compare old and new supplier price lists in PDF, Excel, or CSV instantly with no login. Catch hidden price hikes, pack-size shrinkflation, and SKU drift."
+    />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="RateBook" />
+    <meta property="og:title" content="RateBook – Supplier Price List Diff & Shrinkflation Detector" />
+    <meta
+      property="og:description"
+      content="Compare old and new supplier price lists in PDF, Excel, or CSV instantly with no login. Catch hidden price hikes, pack-size shrinkflation, and SKU drift."
+    />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="RateBook – Supplier Price List Diff & Shrinkflation Detector" />
+    <meta
+      name="twitter:description"
+      content="Compare old and new supplier price lists in PDF, Excel, or CSV instantly with no login. Catch hidden price hikes, pack-size shrinkflation, and SKU drift."
+    />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;1,9..40,400&family=IBM+Plex+Mono:wght@400;500;600&family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=Plus+Jakarta+Sans:wght@500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "WebApplication",
+        "name": "RateBook",
+        "applicationCategory": "BusinessApplication",
+        "operatingSystem": "All",
+        "description": "No-login supplier price list comparison tool for PDF, Excel, and CSV catalogs. Detects unit-cost hikes, pack-size shrinkflation, invoice overcharges, and RFQ landed-cost differences.",
+        "offers": {
+          "@type": "Offer",
+          "price": "0",
+          "priceCurrency": "USD"
+        }
+      }
+    </script>
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "FAQPage",
+        "mainEntity": [
+          {
+            "@type": "Question",
+            "name": "How does RateBook catch supplier pack-size shrinkflation?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "RateBook extracts pack sizes from both dedicated Pack columns and inline descriptions like 12x500ml or Case of 24, then divides line price by pack count to detect true effective unit cost increases even when case prices stay flat."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Can RateBook audit supplier PDFs and European comma-decimal price lists?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Yes. Excel, CSV, and text PDFs run locally in your browser with automatic US ($1,240.50) and EU (€1.240,50) decimal parsing, with stateless AI PDF table extraction for messy or scanned catalogs and invoices."
+            }
+          }
+        ]
+      }
+    </script>
+  </head>
+  <body class="bg-[#F8F9FB] text-[#111318] antialiased selection:bg-[#0D6E66]/15 selection:text-[#111318]">
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
